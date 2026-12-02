@@ -127,6 +127,13 @@ data "aws_iam_policy_document" "deployer" {
     resources = ["${local.arn}:dynamodb:${var.region}:${local.acct}:table/${var.name}-*"]
   }
   statement {
+    sid = "GuardrailsInAccountRegion" # guardrail ids are random, so scope is account+region, not name
+    actions = ["bedrock:CreateGuardrail", "bedrock:GetGuardrail", "bedrock:UpdateGuardrail", "bedrock:DeleteGuardrail",
+      "bedrock:CreateGuardrailVersion", "bedrock:ListGuardrails", "bedrock:TagResource", "bedrock:UntagResource",
+    "bedrock:ListTagsForResource"]
+    resources = ["${local.arn}:bedrock:${var.region}:${local.acct}:guardrail/*"]
+  }
+  statement {
     sid = "AlarmsScoped"
     actions = ["cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:TagResource",
     "cloudwatch:UntagResource", "cloudwatch:ListTagsForResource"]

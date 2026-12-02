@@ -75,6 +75,45 @@ resource "aws_dynamodb_table" "cache" {
   # PITR intentionally off: disposable cache, rebuilt on demand.
 }
 
+# ---------- chat guardrail: only environment / infra / best-practice questions ----------
+resource "aws_bedrock_guardrail" "chat" {
+  name                      = "${local.fn_name}-chat"
+  description               = "Keeps Ergo's chat on AWS environment, infrastructure, best practices and improvements"
+  blocked_input_messaging   = "Ergo only answers questions about your AWS environment, infrastructure, best practices and improvements. Try asking why your security groups look like a screen door."
+  blocked_outputs_messaging = "Ergo started to go off-topic and stopped itself, which is more discipline than your IAM policies have."
+
+  topic_policy_config {
+    topics_config {
+      name       = "OffTopic"
+      type       = "DENY"
+      definition = "Requests unrelated to AWS, cloud infrastructure, the scanned environment, architecture, security, cost, reliability, DevOps or improving them."
+      examples = [
+        "Write me a poem about my cat",
+        "What's the weather in Las Vegas?",
+        "Help me with my calculus homework",
+        "Who will win the Super Bowl?",
+        "Give me a recipe for lasagna",
+      ]
+    }
+  }
+
+  content_policy_config {
+    filters_config {
+      type            = "PROMPT_ATTACK"
+      input_strength  = "HIGH"
+      output_strength = "NONE"
+    }
+  }
+}
+
+resource "aws_bedrock_guardrail_version" "chat" {
+  guardrail_arn = aws_bedrock_guardrail.chat.guardrail_arn
+  description   = "managed by opentofu"
+  lifecycle {
+    replace_triggered_by = [aws_bedrock_guardrail.chat]
+  }
+}
+
 # ---------- IAM ----------
 data "aws_iam_policy_document" "assume" {
   statement {
@@ -107,6 +146,11 @@ data "aws_iam_policy_document" "fn" {
     sid       = "Token"
     actions   = ["ssm:GetParameter"]
     resources = [aws_ssm_parameter.token.arn]
+  }
+  statement {
+    sid       = "Guardrail"
+    actions   = ["bedrock:ApplyGuardrail"]
+    resources = [aws_bedrock_guardrail.chat.guardrail_arn]
   }
   statement {
     sid       = "Cache"
@@ -160,10 +204,12 @@ resource "aws_lambda_function" "fn" {
   }
   environment {
     variables = {
-      MODEL_ID    = var.model_id
-      TOKEN_PARAM = aws_ssm_parameter.token.name
-      CACHE_TABLE = aws_dynamodb_table.cache.name
-      SCAN_CAP    = "60"
+      MODEL_ID          = var.model_id
+      TOKEN_PARAM       = aws_ssm_parameter.token.name
+      CACHE_TABLE       = aws_dynamodb_table.cache.name
+      GUARDRAIL_ID      = aws_bedrock_guardrail.chat.guardrail_id
+      GUARDRAIL_VERSION = aws_bedrock_guardrail_version.chat.version
+      SCAN_CAP          = "60"
     }
   }
   depends_on = [aws_iam_role_policy_attachment.fn, aws_iam_role_policy_attachment.audit, aws_cloudwatch_log_group.fn]
