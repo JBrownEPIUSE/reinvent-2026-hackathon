@@ -82,14 +82,20 @@ data "aws_iam_policy_document" "deployer" {
     resources = ["${local.arn}:iam::${local.acct}:role/${var.name}-*"]
   }
   statement {
-    sid       = "AttachOnlySecurityAudit"
+    sid       = "AttachOnlyKnownPolicies"
     actions   = ["iam:AttachRolePolicy", "iam:DetachRolePolicy"]
     resources = ["${local.arn}:iam::${local.acct}:role/${var.name}-*"]
     condition {
       test     = "ArnEquals"
       variable = "iam:PolicyARN"
-      values   = ["${local.arn}:iam::aws:policy/SecurityAudit"]
+      values   = ["${local.arn}:iam::aws:policy/SecurityAudit", "${local.arn}:iam::${local.acct}:policy/${var.name}-*"]
     }
+  }
+  statement {
+    sid = "ManagedPolicyScoped"
+    actions = ["iam:CreatePolicy", "iam:DeletePolicy", "iam:GetPolicy", "iam:GetPolicyVersion", "iam:ListPolicyVersions",
+    "iam:CreatePolicyVersion", "iam:DeletePolicyVersion", "iam:TagPolicy", "iam:UntagPolicy", "iam:ListEntitiesForPolicy"]
+    resources = ["${local.arn}:iam::${local.acct}:policy/${var.name}-*"]
   }
   statement {
     sid       = "PassRoleToLambdaOnly"
@@ -114,6 +120,13 @@ data "aws_iam_policy_document" "deployer" {
     resources = ["${local.arn}:ssm:${var.region}:${local.acct}:parameter/${var.name}/*"]
   }
   statement {
+    sid = "DynamoScoped"
+    actions = ["dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:DescribeTable", "dynamodb:UpdateTable",
+      "dynamodb:DescribeTimeToLive", "dynamodb:UpdateTimeToLive", "dynamodb:DescribeContinuousBackups",
+    "dynamodb:UpdateContinuousBackups", "dynamodb:TagResource", "dynamodb:UntagResource", "dynamodb:ListTagsOfResource"]
+    resources = ["${local.arn}:dynamodb:${var.region}:${local.acct}:table/${var.name}-*"]
+  }
+  statement {
     sid = "AlarmsScoped"
     actions = ["cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:TagResource",
     "cloudwatch:UntagResource", "cloudwatch:ListTagsForResource"]
@@ -127,10 +140,15 @@ data "aws_iam_policy_document" "deployer" {
   }
 }
 
-resource "aws_iam_role_policy" "deployer" {
+# Customer-managed (the org SCP denies inline iam:PutRolePolicy).
+resource "aws_iam_policy" "deployer" {
   name   = "${var.name}-deployer"
-  role   = aws_iam_role.deployer.id
   policy = data.aws_iam_policy_document.deployer.json
+}
+
+resource "aws_iam_role_policy_attachment" "deployer" {
+  role       = aws_iam_role.deployer.name
+  policy_arn = aws_iam_policy.deployer.arn
 }
 
 output "deployer_role_arn" {

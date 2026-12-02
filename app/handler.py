@@ -16,12 +16,29 @@ import boto3
 
 import brain
 import drawio
+import drill
 import rules
 import scope
 from scanner import Scanner
 
 HTML = (pathlib.Path(__file__).parent / "index.html").read_text()
 _token = None
+_cache = None
+_account = None
+
+
+def cache():
+    global _cache
+    if _cache is None:
+        _cache = drill.Cache()
+    return _cache
+
+
+def account():
+    global _account
+    if _account is None:
+        _account = boto3.client("sts").get_caller_identity()["Account"]
+    return _account
 
 
 def log(**kw):
@@ -51,13 +68,20 @@ def run_scan(region=None, vpc=None):
     node_ids = [n["id"] for n in nodes]
     ai = brain.analyze(inv, findings, node_ids, sc)
     t2 = time.time()
+    ids = set(node_ids)
+    seen, all_edges = set(), []
+    for e in drawio.default_edges(inv) + ai["edges"]:  # only edges between real nodes; LLM can't invent resources
+        k = (e["from"], e["to"])
+        if e["from"] in ids and e["to"] in ids and e["from"] != e["to"] and k not in seen:
+            seen.add(k)
+            all_edges.append(e)
     xml = drawio.build(inv, findings, ai["edges"], title=f"Ergo's Roast Map — {vpc or inv.get('account')} {inv.get('region')} — score {sc}/100")
     errors = {k: v["error"] for k, v in inv.items() if isinstance(v, dict) and "error" in v}
     log(event="scan", vpc=vpc, account=inv.get("account"), region=inv.get("region"), findings=len(findings), score=sc,
         scan_s=round(t1 - t0, 1), llm_s=round(t2 - t1, 1), usage=ai.get("usage"), stop=ai.get("stop"), collector_errors=errors)
     return {"account": inv.get("account"), "vpc": vpc, "region": inv.get("region"), "score": sc, "findings": findings,
             "roast": ai["roast"], "report": ai["report"], "drawio": xml, "collector_errors": errors,
-            "nodes": node_details(nodes, findings, ai["edges"] + drawio.default_edges(inv))}
+            "nodes": node_details(nodes, findings, all_edges), "edges": all_edges}
 
 
 def node_details(nodes, findings, edges):
@@ -71,6 +95,29 @@ def node_details(nodes, findings, edges):
             if a in out and b in out:
                 out[a]["links"].append(f"{d} {b} {e.get('label', '')}".strip())
     return out
+
+
+def run_inspect(body):
+    s = Scanner(region=body.get("region") or None)
+    kind = body.get("kind")
+    findings = body.get("findings") or []
+    if kind == "node":
+        nid = str(body["id"])
+        key = f"{account()}#{s.region}#node#{nid}"
+        collect = lambda: drill.collect_node(s, nid, body.get("data"))  # noqa: E731
+        analyze = lambda d: brain.deep(drill.NODE_ASK, {"id": nid, "findings": findings, "detail": d})  # noqa: E731
+    elif kind == "edge":
+        a, b = str(body["from"]), str(body["to"])
+        key = f"{account()}#{s.region}#edge#{a}>{b}"
+        collect = lambda: {"from": {"id": a, **drill.collect_node(s, a, body.get("from_data"))},  # noqa: E731
+                           "to": {"id": b, **drill.collect_node(s, b, body.get("to_data"))}, "label": body.get("label")}
+        analyze = lambda d: brain.deep(drill.EDGE_ASK, {"flow": f"{a} -> {b} ({body.get('label', '')})", "findings": findings, "detail": d})  # noqa: E731
+    else:
+        return resp(400, {"error": "kind must be node or edge"})
+    t0 = time.time()
+    out = drill.inspect_cached(key, collect, analyze, cache(), force=bool(body.get("force")))
+    log(event="inspect", key=key, cached=out["cached"], changed=out["changed"], s=round(time.time() - t0, 1))
+    return resp(200, out)
 
 
 def lambda_handler(event, context):
@@ -101,6 +148,8 @@ def lambda_handler(event, context):
             s = Scanner(region=body.get("region") or None)
             inv = {"network": s.vpcs(), "ec2": s.ec2(), "rds": s.rds(), "load_balancers": s.load_balancers(), "lambda": s.lambdas()}
             return resp(200, {"vpcs": scope.vpc_choices(inv)})
+        if method == "POST" and path == "/api/inspect":
+            return run_inspect(body)
         if method == "POST" and path == "/api/chat":
             return resp(200, brain.chat(body.get("history") or [], body.get("context") or ""))
     except Exception as e:  # noqa: BLE001 - surface to UI, full detail to logs

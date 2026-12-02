@@ -5,70 +5,79 @@
 <title>Ergo Roasts Your AWS</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
-<script src="https://viewer.diagrams.net/js/viewer-static.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
 <style>
   :root { --bg:#111; --panel:#1b1b1b; --fg:#eee; --mut:#999; --acc:#ff9900; --bad:#e5534b; }
-  * { box-sizing: border-box; }
+  * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, sans-serif; height:100vh; display:flex; flex-direction:column; }
-  header { padding:10px 16px; border-bottom:1px solid #333; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  header { padding:8px 16px; border-bottom:1px solid #333; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
   header h1 { font-size:18px; margin:0; color:var(--acc); }
-  header .score { font-weight:700; }
+  .score { font-weight:700; }
+  a { color:var(--acc); }
   main { flex:1; display:flex; min-height:0; }
-  #chat { width:38%; min-width:300px; display:flex; flex-direction:column; border-right:1px solid #333; }
+  #chat { width:32%; min-width:280px; display:flex; flex-direction:column; border-right:1px solid #333; }
   #log { flex:1; overflow:auto; padding:12px; }
-  .msg { margin:0 0 10px; padding:8px 10px; border-radius:8px; white-space:pre-wrap; }
-  .user { background:#26324a; margin-left:20%; }
+  .msg { margin:0 0 10px; padding:8px 10px; border-radius:8px; }
+  .msg p { margin:.3em 0; }
+  .user { background:#26324a; margin-left:15%; white-space:pre-wrap; }
   .ergo { background:var(--panel); border-left:3px solid var(--acc); }
   .sys { color:var(--mut); font-style:italic; }
   form { display:flex; gap:6px; padding:10px; border-top:1px solid #333; }
-  input, button, select { font:inherit; padding:8px 10px; border-radius:6px; border:1px solid #444; background:#222; color:var(--fg); }
-  input[type=text] { flex:1; }
+  input, button, select { font:inherit; padding:7px 10px; border-radius:6px; border:1px solid #444; background:#222; color:var(--fg); max-width:100%; }
+  input[type=text] { flex:1; min-width:0; }
   button { cursor:pointer; background:var(--acc); color:#111; border:0; font-weight:700; }
   button:disabled { opacity:.5; cursor:wait; }
   #right { flex:1; display:flex; flex-direction:column; min-width:0; }
-  .tabs { display:flex; gap:4px; padding:8px; border-bottom:1px solid #333; flex-wrap:wrap; }
+  .tabs { display:flex; gap:4px; padding:8px; border-bottom:1px solid #333; }
   .tabs button { background:#222; color:var(--fg); border:1px solid #444; font-weight:400; }
   .tabs button.on { background:var(--acc); color:#111; }
-  .pane { flex:1; overflow:auto; padding:16px; display:none; }
+  .pane { flex:1; overflow:auto; display:none; min-height:0; }
   .pane.on { display:block; }
-  #report { background:#fafafa; color:#111; border-radius:6px; }
+  #report { background:#fafafa; color:#111; padding:16px 24px; }
   #report table { border-collapse:collapse; width:100%; font-size:13px; }
   #report td, #report th { border:1px solid #ccc; padding:4px 6px; vertical-align:top; }
-  #diagram.on { display:flex; gap:10px; padding:10px; }
-  #dwrap { flex:1; background:#fff; border-radius:6px; overflow:auto; min-width:0; }
-  #nodeInfo { width:340px; flex-shrink:0; background:var(--panel); border-radius:6px; padding:12px; overflow:auto; border-left:3px solid var(--acc); }
-  #nodeInfo pre { white-space:pre-wrap; word-break:break-all; font-size:11px; background:#000; padding:8px; border-radius:4px; max-height:300px; overflow:auto; }
-  #nodeInfo .f { margin:6px 0; padding:6px; background:#222; border-radius:4px; }
-  #nodeInfo .f .fix { color:#8fd18f; }
-  @media (max-width: 800px) { #diagram.on { flex-direction:column; } #nodeInfo { width:100%; } }
-  #findings table { width:100%; border-collapse:collapse; font-size:13px; }
-  #findings td { border-bottom:1px solid #333; padding:4px; vertical-align:top; }
+  #report a { color:#0b63c5; }
+  #map.on { display:flex; }
+  #cy { flex:1; min-width:0; background:#fcfcfc; }
+  #info { width:380px; flex-shrink:0; background:var(--panel); padding:12px; overflow:auto; border-left:3px solid var(--acc); }
+  #info pre { white-space:pre-wrap; word-break:break-all; font-size:11px; background:#000; padding:8px; border-radius:4px; max-height:260px; overflow:auto; }
+  #info .f { margin:6px 0; padding:6px; background:#222; border-radius:4px; }
+  #info .fix { color:#8fd18f; }
+  #info table { border-collapse:collapse; font-size:12px; } #info td, #info th { border:1px solid #444; padding:3px; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:700; }
+  .hit { background:#2d6a2d; } .miss { background:#7a4b00; } .chg { background:#8a1f1f; }
+  .legend span { display:inline-block; width:10px; height:10px; border-radius:2px; margin:0 3px 0 8px; }
   .CRITICAL, .HIGH { color:var(--bad); font-weight:700; } .MEDIUM { color:#f0a030; } .LOW { color:#d6c656; }
-  @media (max-width: 800px) { main { flex-direction:column; } #chat { width:100%; height:50vh; border-right:0; } }
+  @media (max-width: 900px) { main, #map.on { flex-direction:column; } #chat { width:100%; height:40vh; } #info { width:100%; } #cy { min-height:60vh; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>🔥 Ergo Roasts Your AWS</h1>
-  <select id="vpc" title="Scope the roast to one VPC"><option value="">Loading VPCs…</option></select><button id="scanBtn">Roast this VPC</button>
+  <h1>🔥 Ergo</h1>
+  <select id="vpc"><option value="">Loading VPCs…</option></select>
+  <button id="scanBtn">Roast this VPC</button>
   <span class="score" id="score"></span>
   <span id="acct" style="color:var(--mut)"></span>
   <span style="flex:1"></span>
-  <a id="dlMd" style="display:none;color:var(--acc)" download="ergo-report.md">⬇ report.md</a>
-  <a id="dlDio" style="display:none;color:var(--acc)" download="ergo-roast-map.drawio">⬇ diagram.drawio</a>
+  <a id="dlMd" style="display:none" download="ergo-report.md">⬇ report.md</a>
+  <a id="dlDio" style="display:none" download="ergo-roast-map.drawio">⬇ .drawio</a>
 </header>
 <main>
   <section id="chat">
-    <div id="log"><div class="msg sys">Ergo is waiting. Pick a VPC and hit "Roast this VPC" (takes 1–3 min — Ergo reads slower than your IAM policies are permissive). Or just ask a question.</div></div>
-    <form id="f"><input type="text" id="q" placeholder="Ask Ergo, e.g. 'how do I fix the open SSH?'" autocomplete="off"><button id="send">Send</button></form>
+    <div id="log"><div class="msg sys">Pick a VPC and hit "Roast this VPC" (~1–2 min). Then click any box or arrow on the Map: Ergo investigates it live and remembers what it found until that resource changes.</div></div>
+    <form id="f"><input type="text" id="q" placeholder="Ask Ergo anything…" autocomplete="off"><button id="send">Send</button></form>
   </section>
   <section id="right">
     <div class="tabs">
-      <button data-p="report" class="on">Report</button><button data-p="diagram">Diagram</button><button data-p="findings">Findings</button>
+      <button data-p="map" class="on">🗺 Map</button><button data-p="report">📄 Report</button>
+      <span class="legend" style="margin-left:auto;color:var(--mut);font-size:12px;align-self:center">
+        <span style="background:#e5534b"></span>critical/high<span style="background:#f0a030"></span>medium<span style="background:#d6c656"></span>low<span style="background:#5aa65a"></span>clean</span>
     </div>
-    <div class="pane on" id="report"><p><i>No report yet.</i></p></div>
-    <div class="pane" id="diagram"><div id="dwrap"><p style="color:#333;padding:12px"><i>No diagram yet.</i></p></div><aside id="nodeInfo"><b>👆 Click any node</b><p style="color:var(--mut)">Ergo will tell you exactly what is wrong with it, and with you.</p></aside></div>
-    <div class="pane" id="findings"><p><i>No findings yet.</i></p></div>
+    <div class="pane on" id="map">
+      <div id="cy"></div>
+      <aside id="info"><b>👆 Click a box or an arrow</b><p style="color:var(--mut)">Ergo will pull fresh details from AWS, analyze it, and cache the verdict. Click again: instant, unless something changed.</p></aside>
+    </div>
+    <div class="pane" id="report"><p><i>No report yet.</i></p></div>
   </section>
 </main>
 <script>
@@ -76,112 +85,140 @@ const $ = (s) => document.querySelector(s);
 const qs = new URLSearchParams(location.search);
 let TOKEN = qs.get("t") || "";
 try { if (TOKEN) sessionStorage.setItem("ergoToken", TOKEN); else TOKEN = sessionStorage.getItem("ergoToken") || ""; } catch (e) {}
-if (qs.get("t")) history.replaceState(null, "", location.pathname);  // keep token out of the address bar / screenshots
-if (!TOKEN) TOKEN = prompt("Ergo token (from `tofu output -raw ergo_url`):") || "";
+if (qs.get("t")) history.replaceState(null, "", location.pathname);
+if (!TOKEN) TOKEN = prompt("Ergo token:") || "";
 
-let history_ = [], context = "", NODES = {};
+let hist = [], context = "", NODES = {}, cy = null;
+const LANES = ["Internet", "Edge", "Network", "Compute", "Data", "Security & Ops"];
+const SEVC = { CRITICAL: "#e5534b", HIGH: "#e5534b", MEDIUM: "#f0a030", LOW: "#d6c656" };
+const ORDER = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 };
 
 function add(cls, text) { const d = document.createElement("div"); d.className = "msg " + cls; d.textContent = text; $("#log").appendChild(d); $("#log").scrollTop = 1e9; return d; }
-function md(el, text) { el.innerHTML = DOMPurify.sanitize(marked.parse(text || "")); }
+const md = (el, t) => { el.innerHTML = DOMPurify.sanitize(marked.parse(t || "")); el.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; }); };
+const el = (tag, txt, cls) => { const e = document.createElement(tag); if (txt != null) e.textContent = txt; if (cls) e.className = cls; return e; };
 async function api(path, body) {
   const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-ergo-token": TOKEN }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: "HTTP " + r.status }));
   if (!r.ok) throw new Error(j.error || ("HTTP " + r.status));
   return j;
 }
-function blobUrl(text, type) { return URL.createObjectURL(new Blob([text], { type })); }
-
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button, .pane").forEach(x => x.classList.remove("on"));
-  b.classList.add("on"); $("#" + b.dataset.p).classList.add("on");
+  b.classList.add("on"); $("#" + b.dataset.p).classList.add("on"); if (cy) cy.resize();
 });
 
-function renderDiagram(xml) {
-  const host = $("#dwrap"); host.innerHTML = "";
-  const div = document.createElement("div");
-  div.className = "mxgraph"; div.style.maxWidth = "100%";
-  div.setAttribute("data-mxgraph", JSON.stringify({ xml, toolbar: "zoom layers lightbox", nav: true, "auto-fit": true, resize: true, highlight: "#ff9900", tooltips: true }));
-  host.appendChild(div);
-  if (window.GraphViewer) GraphViewer.createViewerForElement(div, (viewer) => {
-    viewer.graph.addListener(mxEvent.CLICK, (sender, evt) => {
-      const c = evt.getProperty("cell");
-      const r = c && c.value && c.value.getAttribute ? c.value.getAttribute("resource") : null;
-      if (r) showNode(r);
-    });
+function worst(fs) { return fs.reduce((w, f) => (w == null || ORDER[f.sev] < ORDER[w]) ? f.sev : w, null); }
+
+function renderMap(nodes, edges) {
+  const perLane = {}; const els = [];
+  Object.entries(nodes).forEach(([id, n]) => {
+    const li = Math.max(0, LANES.indexOf(n.lane)); perLane[li] = (perLane[li] || 0) + 1;
+    const w = worst(n.findings);
+    els.push({ data: { id, label: n.label + (n.findings.length ? `\n⚠ ${n.findings.length}` : ""), color: SEVC[w] || "#5aa65a" },
+               position: { x: li * 250, y: perLane[li] * 85 } });
   });
-  else host.insertAdjacentHTML("beforeend", "<p>draw.io viewer failed to load — download the .drawio file and open it at app.diagrams.net.</p>");
+  LANES.forEach((l, i) => els.push({ data: { id: "lane-" + i, label: l.toUpperCase() }, position: { x: i * 250, y: 0 }, classes: "lane", selectable: false, grabbable: false }));
+  edges.forEach((e, i) => els.push({ data: { id: "e" + i, source: e.from, target: e.to, label: e.label || "" } }));
+  if (cy) cy.destroy();
+  cy = cytoscape({ container: $("#cy"), elements: els, layout: { name: "preset" }, wheelSensitivity: 0.3,
+    style: [
+      { selector: "node", style: { shape: "round-rectangle", width: 190, height: 52, "background-color": "data(color)", "background-opacity": .25,
+          "border-width": 2, "border-color": "data(color)", label: "data(label)", "text-wrap": "wrap", "text-max-width": 180, "font-size": 10,
+          "text-valign": "center", color: "#111" } },
+      { selector: "node.lane", style: { "background-opacity": 0, "border-width": 0, "font-size": 14, "font-weight": "bold", color: "#888", events: "no" } },
+      { selector: "node.inspected", style: { "border-style": "double", "border-width": 5 } },
+      { selector: "edge", style: { width: 1.5, "line-color": "#99a", "target-arrow-color": "#99a", "target-arrow-shape": "triangle", "curve-style": "bezier",
+          label: "data(label)", "font-size": 8, "text-rotation": "autorotate", "text-background-color": "#fff", "text-background-opacity": .8, color: "#444" } },
+      { selector: "edge.inspected", style: { "line-color": "#ff9900", "target-arrow-color": "#ff9900", width: 3 } },
+      { selector: ":selected", style: { "border-color": "#0060df", "line-color": "#0060df", "target-arrow-color": "#0060df", "border-width": 4, width: 3 } },
+      { selector: ".faded", style: { opacity: .15 } },
+    ] });
+  cy.on("tap", "node[!lane]", (ev) => { if (!ev.target.hasClass("lane")) clickNode(ev.target); });
+  cy.on("tap", "edge", (ev) => clickEdge(ev.target));
+  cy.on("tap", (ev) => { if (ev.target === cy) cy.elements().removeClass("faded"); });
+  cy.fit(undefined, 30);
 }
 
-function renderFindings(fs) {
-  if (!fs.length) { $("#findings").innerHTML = "<p>No findings. Either you're good or the scan is blind.</p>"; return; }
-  const rows = fs.map(f => `<tr><td class="${f.sev}">${f.sev}</td><td>${f.pillar}</td><td><code></code></td><td></td><td></td></tr>`).join("");
-  $("#findings").innerHTML = `<table><tr><th>Sev</th><th>Pillar</th><th>Resource</th><th>Problem</th><th>Fix</th></tr>${rows}</table>`;
-  const trs = $("#findings").querySelectorAll("tr");
-  fs.forEach((f, i) => { const td = trs[i + 1].children; td[2].firstChild.textContent = f.resource; td[3].textContent = f.title; td[4].textContent = f.fix; });
+function focus(ele) { cy.elements().addClass("faded"); ele.closedNeighborhood().union(ele.connectedNodes()).removeClass("faded"); }
+
+function header(title, sub) { const box = $("#info"); box.innerHTML = ""; box.appendChild(el("h3", title)); box.appendChild(el("div", sub)).style.color = "var(--mut)"; return box; }
+
+function findingsBlock(box, fs) {
+  box.appendChild(el("h4", fs.length ? `⚠ ${fs.length} known issue(s)` : "✅ No scan findings"));
+  fs.forEach(f => { const d = el("div", null, "f"); d.appendChild(el("span", f.sev + " ", f.sev)); d.appendChild(el("b", f.title));
+    d.appendChild(el("div", "FIX: " + f.fix, "fix")); if (f.doc) { const a = el("a", "📘 AWS docs"); a.href = f.doc; a.target = "_blank"; a.rel = "noopener"; d.appendChild(a); } box.appendChild(d); });
 }
 
-function showNode(id) {
-  const n = NODES[id]; const box = $("#nodeInfo"); box.innerHTML = "";
-  const h = document.createElement("h3"); h.textContent = n ? n.label.replace(/\n/g, " · ") : id; box.appendChild(h);
-  const sub = document.createElement("div"); sub.style.color = "var(--mut)"; sub.textContent = `${id}${n ? " · " + n.lane : ""}`; box.appendChild(sub);
-  if (!n) return;
-  const fh = document.createElement("h4"); fh.textContent = n.findings.length ? `⚠ ${n.findings.length} issue(s)` : "✅ No findings. Suspiciously competent."; box.appendChild(fh);
-  n.findings.forEach(f => {
-    const d = document.createElement("div"); d.className = "f";
-    d.innerHTML = `<span class="${f.sev}"></span> <b></b><div class="fix"></div>`;
-    d.children[0].textContent = f.sev; d.children[1].textContent = f.title; d.children[2].textContent = "FIX: " + f.fix;
-    box.appendChild(d);
-  });
-  if (n.links.length) { const l = document.createElement("h4"); l.textContent = "Traffic"; box.appendChild(l);
-    const ul = document.createElement("ul"); n.links.forEach(x => { const li = document.createElement("li"); li.textContent = x; ul.appendChild(li); }); box.appendChild(ul); }
-  const ask = document.createElement("button"); ask.textContent = "🔥 Ask Ergo about this"; ask.style.margin = "8px 0";
-  ask.onclick = () => { $("#q").value = `Roast this specific resource and give me the exact fix (CLI + IaC): ${id} — ${n.findings.map(f => f.title).join("; ") || "no findings"}. Raw: ${JSON.stringify(n.data).slice(0, 1500)}`; $("#f").requestSubmit(); };
-  box.appendChild(ask);
-  const rh = document.createElement("h4"); rh.textContent = "Raw scan data"; box.appendChild(rh);
-  const pre = document.createElement("pre"); pre.textContent = JSON.stringify(n.data, null, 2); box.appendChild(pre);
+async function investigate(box, body, ele, label) {
+  const status = el("div", "🔍 Ergo is investigating " + label + " live…", "sys"); box.appendChild(status);
+  const out = el("div"); box.appendChild(out);
+  const redo = el("button", "↻ Force re-investigate"); redo.style.marginTop = "8px";
+  try {
+    const t0 = Date.now(); const r = await api("/api/inspect", body); const s = ((Date.now() - t0) / 1000).toFixed(1);
+    const when = r.analyzed_at ? new Date(r.analyzed_at * 1000).toLocaleString() : "";
+    status.className = ""; status.innerHTML = "";
+    status.appendChild(el("span", r.cached ? `⚡ cached · no change since ${when}` : r.changed ? `♻ CHANGE DETECTED · re-analyzed` : `🆕 fresh analysis`, "badge " + (r.cached ? "hit" : r.changed ? "chg" : "miss")));
+    status.appendChild(el("span", `  ${s}s · fp ${r.fingerprint}`)).style.color = "var(--mut)";
+    md(out, r.markdown); ele.addClass("inspected");
+    redo.onclick = () => { box.removeChild(status); box.removeChild(out); box.removeChild(redo); investigate(box, { ...body, force: true }, ele, label); };
+    box.appendChild(redo);
+  } catch (e) { status.textContent = "Investigation failed: " + e.message; }
+}
+
+function clickNode(ele) {
+  const id = ele.id(); const n = NODES[id]; if (!n) return; focus(ele);
+  const box = header(n.label.replace(/\n/g, " · "), `${id} · ${n.lane}`);
+  findingsBlock(box, n.findings);
+  const ask = el("button", "💬 Ask Ergo in chat"); ask.style.margin = "6px 0";
+  ask.onclick = () => { $("#q").value = `Tell me about ${id} and roast me for it.`; $("#f").requestSubmit(); }; box.appendChild(ask);
+  investigate(box, { kind: "node", id, data: n.data, findings: n.findings, vpc: $("#vpc").value }, ele, id);
+  const det = el("details"); det.appendChild(el("summary", "Raw scan data")); const pre = el("pre", JSON.stringify(n.data, null, 2)); det.appendChild(pre); box.appendChild(det);
+}
+
+function clickEdge(ele) {
+  const a = ele.source().id(), b = ele.target().id(), label = ele.data("label"); focus(ele);
+  const box = header(`${a} → ${b}`, label ? `flow: ${label}` : "traffic flow");
+  const fs = [...(NODES[a]?.findings || []), ...(NODES[b]?.findings || [])];
+  findingsBlock(box, fs);
+  investigate(box, { kind: "edge", from: a, to: b, label, from_data: NODES[a]?.data, to_data: NODES[b]?.data, findings: fs }, ele, "this connection");
 }
 
 async function loadVpcs() {
   try {
-    const r = await api("/api/vpcs", {});
-    const sel = $("#vpc"); sel.innerHTML = "";
-    r.vpcs.forEach(v => { const o = document.createElement("option"); o.value = v.id;
-      o.textContent = `${v.name || "(unnamed)"} ${v.id} ${v.cidr}${v.default ? " default" : ""} · ${v.resources} res`; sel.appendChild(o); });
-    const all = document.createElement("option"); all.value = ""; all.textContent = "Whole account (brave)"; sel.appendChild(all);
+    const r = await api("/api/vpcs", {}); const sel = $("#vpc"); sel.innerHTML = "";
+    r.vpcs.forEach(v => { const o = el("option", `${v.name || "(unnamed)"} ${v.id} ${v.cidr}${v.default ? " default" : ""} · ${v.resources} res`); o.value = v.id; sel.appendChild(o); });
+    const all = el("option", "Whole account (brave)"); all.value = ""; sel.appendChild(all);
   } catch (e) { $("#vpc").innerHTML = '<option value="">Whole account</option>'; add("sys", "Couldn't list VPCs: " + e.message); }
 }
 loadVpcs();
 
 $("#scanBtn").onclick = async () => {
-  $("#scanBtn").disabled = true;
-  const wait = add("sys", "Scanning your account and summoning Ergo… (1–3 min)");
-  const t0 = Date.now();
-  const tick = setInterval(() => wait.textContent = `Scanning your account and summoning Ergo… ${Math.round((Date.now() - t0) / 1000)}s`, 1000);
+  $("#scanBtn").disabled = true; const wait = add("sys", ""); const t0 = Date.now();
+  const tick = setInterval(() => wait.textContent = `Scanning + summoning Ergo… ${Math.round((Date.now() - t0) / 1000)}s`, 500);
   try {
     const r = await api("/api/scan", { vpc: $("#vpc").value });
     NODES = r.nodes || {};
     $("#score").textContent = `Competence: ${r.score}/100`;
     $("#acct").textContent = `${r.account} · ${r.region}${r.vpc ? " · " + r.vpc : ""}`;
-    add("ergo", r.roast);
+    md(add("ergo", ""), r.roast);
     md($("#report"), r.report);
-    renderDiagram(r.drawio);
-    renderFindings(r.findings);
+    renderMap(NODES, r.edges || []);
     const dm = $("#dlMd"), dd = $("#dlDio");
-    dm.href = blobUrl(r.report, "text/markdown"); dd.href = blobUrl(r.drawio, "application/xml");
+    dm.href = URL.createObjectURL(new Blob([r.report], { type: "text/markdown" }));
+    dd.href = URL.createObjectURL(new Blob([r.drawio], { type: "application/xml" }));
     dm.style.display = dd.style.display = "inline";
     context = r.report + "\n\nFINDINGS:\n" + JSON.stringify(r.findings.slice(0, 60));
-    history_.push({ role: "assistant", text: r.roast });
-    if (Object.keys(r.collector_errors || {}).length) add("sys", "Some collectors failed (permissions?): " + Object.keys(r.collector_errors).join(", "));
+    hist.push({ role: "assistant", text: r.roast });
+    add("sys", `${r.findings.length} findings, ${Object.keys(NODES).length} resources, ${(r.edges || []).length} flows. Click anything on the map.`);
   } catch (e) { add("sys", "Scan failed: " + e.message); }
   finally { clearInterval(tick); wait.remove(); $("#scanBtn").disabled = false; }
 };
 
 $("#f").onsubmit = async (ev) => {
-  ev.preventDefault();
-  const q = $("#q").value.trim(); if (!q) return;
-  $("#q").value = ""; add("user", q); history_.push({ role: "user", text: q });
+  ev.preventDefault(); const q = $("#q").value.trim(); if (!q) return;
+  $("#q").value = ""; add("user", q); hist.push({ role: "user", text: q });
   $("#send").disabled = true; const w = add("sys", "Ergo is composing an insult…");
-  try { const r = await api("/api/chat", { history: history_, context }); w.remove(); md(add("ergo", ""), r.reply); history_.push({ role: "assistant", text: r.reply }); }
+  try { const r = await api("/api/chat", { history: hist, context }); w.remove(); md(add("ergo", ""), r.reply); hist.push({ role: "assistant", text: r.reply }); }
   catch (e) { w.textContent = "Chat failed: " + e.message; }
   finally { $("#send").disabled = false; }
 };

@@ -56,6 +56,25 @@ resource "aws_cloudwatch_log_group" "fn" {
   retention_in_days = var.log_retention_days
 }
 
+# ---------- drill-down cache (fingerprint -> Ergo analysis) ----------
+resource "aws_dynamodb_table" "cache" {
+  name         = "${local.fn_name}-cache"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "pk"
+  attribute {
+    name = "pk"
+    type = "S"
+  }
+  ttl {
+    attribute_name = "ttl"
+    enabled        = true
+  }
+  server_side_encryption {
+    enabled = true
+  }
+  # PITR intentionally off: disposable cache, rebuilt on demand.
+}
+
 # ---------- IAM ----------
 data "aws_iam_policy_document" "assume" {
   statement {
@@ -90,6 +109,11 @@ data "aws_iam_policy_document" "fn" {
     resources = [aws_ssm_parameter.token.arn]
   }
   statement {
+    sid       = "Cache"
+    actions   = ["dynamodb:GetItem", "dynamodb:PutItem"]
+    resources = [aws_dynamodb_table.cache.arn]
+  }
+  statement {
     sid     = "ErgoInvoke"
     actions = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
     # Cross-region inference profile + the foundation model in whichever US region it routes to.
@@ -100,10 +124,15 @@ data "aws_iam_policy_document" "fn" {
   }
 }
 
-resource "aws_iam_role_policy" "fn" {
-  name   = "${local.fn_name}-inline"
-  role   = aws_iam_role.fn.id
+# Customer-managed (the org SCP denies inline iam:PutRolePolicy).
+resource "aws_iam_policy" "fn" {
+  name   = "${local.fn_name}-runtime"
   policy = data.aws_iam_policy_document.fn.json
+}
+
+resource "aws_iam_role_policy_attachment" "fn" {
+  role       = aws_iam_role.fn.name
+  policy_arn = aws_iam_policy.fn.arn
 }
 
 # ---------- Lambda ----------
@@ -133,10 +162,11 @@ resource "aws_lambda_function" "fn" {
     variables = {
       MODEL_ID    = var.model_id
       TOKEN_PARAM = aws_ssm_parameter.token.name
+      CACHE_TABLE = aws_dynamodb_table.cache.name
       SCAN_CAP    = "60"
     }
   }
-  depends_on = [aws_iam_role_policy.fn, aws_cloudwatch_log_group.fn]
+  depends_on = [aws_iam_role_policy_attachment.fn, aws_iam_role_policy_attachment.audit, aws_cloudwatch_log_group.fn]
 }
 
 # HTTPS endpoint. Auth NONE at the URL; the handler enforces the shared token on /api/*.

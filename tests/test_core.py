@@ -93,3 +93,16 @@ def test_scope_to_vpc_keeps_vpc_resources_and_guardrails_only():
     assert [i["id"] for i in out["ec2"]["instances"]] == ["i-1"]
     assert "s3" not in out and out["iam"] == BAD["iam"] and out["governance"] == BAD["governance"]
     assert scope.to_vpc(inv, None) is inv
+
+
+def test_drill_cache_skips_llm_until_config_changes():
+    import drill
+    cache, calls, cfg = drill.Cache(table=""), [], {"port": 22, "ResponseMetadata": {"RequestId": "a"}}
+    analyze = lambda d: calls.append(d) or f"analysis {len(calls)}"  # noqa: E731
+    r1 = drill.inspect_cached("k", lambda: dict(cfg), analyze, cache)
+    cfg["ResponseMetadata"] = {"RequestId": "b"}                       # volatile noise -> still a cache hit
+    r2 = drill.inspect_cached("k", lambda: dict(cfg), analyze, cache)
+    cfg["port"] = 3389                                                  # real change -> re-analyze
+    r3 = drill.inspect_cached("k", lambda: dict(cfg), analyze, cache)
+    assert (r1["cached"], r2["cached"], r3["cached"]) == (False, True, False)
+    assert r3["changed"] and r3["markdown"] == "analysis 2" and len(calls) == 2

@@ -99,6 +99,13 @@ def analyze(inv, findings, node_ids, score):
             "stop": {k: m.get("stop") for k, m in meta.items()}}
 
 
+def deep(ask, payload):
+    """Drill-down analysis for one node/edge."""
+    text, _, _ = converse(PERSONA, [{"role": "user", "content": [{"text": ask + "\n\n" + json.dumps(payload, default=str)[:50000]}]}],
+                          12000, REASONING)
+    return text.strip() or "_Ergo stared at this resource in silence. Try again._"
+
+
 def chat(history, context):
     """history: [{role: user|assistant, text}], context: the report/findings the browser is holding."""
     msgs = [{"role": m["role"], "content": [{"text": str(m["text"])[:8000]}]}
